@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>XAUUSD Desk — 5-Agent App</title>
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: { desk: '#0b0f17', card: '#131a26', line: '#232e42', gold: '#f5b942' }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background: #070a10; color: #f1f5f9; font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+    .panel { display: none; }
+    .panel.active { display: block; animation: fade .16s ease-out; }
+    @keyframes fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+    .safe-b { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center">
+  <div class="w-full max-w-md min-h-screen bg-desk flex flex-col border-x border-line/60 shadow-2xl">
+
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-30 bg-desk/95 backdrop-blur border-b border-line px-4 py-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h1 class="text-sm font-extrabold text-white tracking-tight">XAUUSD Desk</h1>
+          <p id="sessionInfo" class="text-[11px] text-slate-400">Memuat sesi WIB...</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="text-right">
+            <div id="livePrice" class="text-lg font-extrabold text-gold tabular-nums leading-tight">--.--</div>
+            <div id="priceMeta" class="text-[10px] text-slate-400">Memuat feed...</div>
+          </div>
+          <button id="refreshBtn" type="button" class="w-9 h-9 rounded-xl bg-card border border-line hover:border-gold flex items-center justify-center text-slate-200 active:scale-95 transition" title="Refresh harga">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Kalibrasi MT/TV (Agen 1) -->
+      <div class="flex items-center justify-between gap-2 rounded-lg bg-card border border-line px-2.5 py-1.5 text-[10px]">
+        <div class="flex items-center gap-1.5 text-slate-300 shrink-0">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-gold"></i>
+          <span>Kalibrasi:</span>
+          <strong id="mtOffsetLabel" class="text-amber-300 tabular-nums">$0.00</strong>
+        </div>
+        <div class="flex items-center gap-1">
+          <input id="mtPriceInput" type="number" step="0.01" inputmode="decimal" placeholder="Harga MT/TV" class="w-24 px-2 py-1 rounded bg-desk border border-line text-[10px] font-semibold text-white focus:outline-none focus:border-gold" />
+          <button type="button" id="applyMtBtn" class="px-2 py-1 rounded bg-amber-400 text-slate-950 font-bold text-[10px] active:scale-95 transition">Set</button>
+          <button type="button" id="resetMtBtn" class="px-1.5 py-1 rounded bg-desk border border-line text-slate-400 hover:text-white text-[10px]" title="Reset offset">0</button>
+        </div>
+      </div>
+
+      <!-- Macro & News Buffer (Agen 2) -->
+      <div class="flex items-center justify-between gap-1.5 rounded-lg bg-card border border-line px-2.5 py-1.5 text-[10px]">
+        <input id="macroEvent" type="text" placeholder="Berita AS (cth: CPI)" class="w-28 px-2 py-1 rounded bg-desk border border-line text-[10px] text-white focus:outline-none focus:border-gold" />
+        <input id="macroTime" type="time" class="px-1.5 py-1 rounded bg-desk border border-line text-[10px] text-white focus:outline-none focus:border-gold" title="Jam rilis WIB" />
+        <select id="macroDxy" class="px-1.5 py-1 rounded bg-desk border border-line text-[10px] text-white focus:outline-none focus:border-gold">
+          <option value="NETRAL">DXY ?</option>
+          <option value="TURUN">DXY ↓</option>
+          <option value="NAIK">DXY ↑</option>
+        </select>
+        <button type="button" id="saveMacroBtn" class="px-2 py-1 rounded bg-sky-500 text-white font-bold text-[10px] active:scale-95 transition">OK</button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-4 pt-3.5 pb-24 space-y-3.5">
+
+      <!-- TAB 1: ANALISIS -->
+      <section id="tab-main" class="panel active space-y-3.5">
+
+        <!-- Zone Radar -->
+        <div class="bg-card border border-line rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span id="autoSigBadge" class="px-2 py-0.5 rounded-md font-extrabold text-[10px] bg-slate-700 text-slate-200">WAIT</span>
+              <span id="zoneTitle" class="text-xs font-bold text-white">Memetakan zona...</span>
+            </div>
+            <span id="decisionChip" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400/15 text-gold border border-amber-400/30">WAIT</span>
+          </div>
+          <p id="zoneDesc" class="text-[11px] text-slate-300 leading-snug">Menunggu data harga...</p>
+
+          <div class="space-y-1">
+            <div class="relative h-2.5 w-full rounded-full bg-desk border border-line overflow-hidden">
+              <div class="absolute top-0 bottom-0 left-0 bg-emerald-500/30" style="width:20%;"></div>
+              <div class="absolute top-0 bottom-0 bg-amber-400/40" style="left:30.7%;width:5.3%;"></div>
+              <div class="absolute top-0 bottom-0 right-0 bg-rose-500/30" style="width:13.3%;"></div>
+              <div id="priceMarker" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-gold ring-2 ring-desk shadow transition-all duration-300" style="left:0%;"></div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+              <span>Sup $3625–40</span>
+              <span class="text-gold">Retest $3648–52</span>
+              <span>Res $3690–3700</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+            <button type="button" id="presetSellBtn" class="py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[10px] font-bold text-rose-300 active:scale-95 transition">Retest SELL</button>
+            <button type="button" id="presetBuyBtn" class="py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-300 active:scale-95 transition">Support BUY</button>
+            <button type="button" id="presetLiveBtn" class="py-1.5 rounded-lg bg-amber-400/15 border border-amber-400/30 text-[10px] font-bold text-gold active:scale-95 transition">Sync Live</button>
+          </div>
+        </div>
+
+        <!-- Live 5-Agent Evaluation -->
+        <div class="bg-card border border-line rounded-2xl p-3.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="cpu" class="w-3.5 h-3.5 text-gold"></i>
+              Evaluasi 5 Agen (Live)
+            </span>
+            <span id="agentScoreText" class="text-[11px] font-bold text-gold tabular-nums">0/100</span>
+          </div>
+          <div id="agentRows" class="space-y-1.5 text-[11px]"></div>
+        </div>
+
+        <!-- Calculator -->
+        <div class="bg-card border border-line rounded-2xl p-3.5 space-y-3">
+          <div class="grid grid-cols-2 gap-2 p-1 bg-desk rounded-xl border border-line">
+            <button type="button" id="buyBtn" class="py-1.5 rounded-lg text-xs font-bold text-slate-400 transition">BUY</button>
+            <button type="button" id="sellBtn" class="py-1.5 rounded-lg text-xs font-bold bg-rose-500 text-white transition">SELL</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="bal" class="block text-[10px] text-slate-400 mb-1">Modal ($)</label>
+              <input id="bal" type="number" value="1000" class="w-full px-3 py-2 rounded-xl bg-desk border border-line text-sm font-semibold text-white focus:outline-none focus:border-gold" />
+            </div>
+            <div>
+              <label for="risk" class="block text-[10px] text-slate-400 mb-1">Risiko (%)</label>
+              <input id="risk" type="number" step="0.1" value="0.5" class="w-full px-3 py-2 rounded-xl bg-desk border border-line text-sm font-semibold text-white focus:outline-none focus:border-gold" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label for="entry" class="block text-[10px] text-slate-400 mb-1">Entry</label>
+              <input id="entry" type="number" step="0.01" placeholder="Live..." class="w-full px-2.5 py-2 rounded-xl bg-desk border border-line text-xs font-semibold text-white focus:outline-none focus:border-gold" />
+            </div>
+            <div>
+              <label for="sl" class="block text-[10px] text-rose-400 mb-1">SL</label>
+              <input id="sl" type="number" step="0.01" placeholder="Auto..." class="w-full px-2.5 py-2 rounded-xl bg-desk border border-line text-xs font-semibold text-white focus:outline-none focus:border-rose-400" />
+            </div>
+            <div>
+              <label for="tp" class="block text-[10px] text-emerald-400 mb-1">TP</label>
+              <input id="tp" type="number" step="0.01" placeholder="Auto..." class="w-full px-2.5 py-2 rounded-xl bg-desk border border-line text-xs font-semibold text-white focus:outline-none focus:border-emerald-400" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="rounded-xl bg-desk border border-line px-3 py-2">
+              <p class="text-[10px] text-slate-400">Lot (100 oz)</p>
+              <p id="outLot" class="text-xl font-extrabold text-gold tabular-nums">0.01</p>
+              <p id="outRisk" class="text-[10px] text-slate-400">Risiko: $0.00</p>
+            </div>
+            <div class="rounded-xl bg-desk border border-line px-3 py-2">
+              <p class="text-[10px] text-slate-400">Risk : Reward</p>
+              <p id="outRr" class="text-xl font-extrabold text-emerald-400 tabular-nums">1 : 0.00</p>
+              <p id="outTp" class="text-[10px] text-slate-400">Target: $0.00</p>
+            </div>
+          </div>
+          <p id="calcErr" class="hidden text-[11px] text-rose-300"></p>
+        </div>
+
+        <!-- 4 Core Checks -->
+        <div class="bg-card border border-line rounded-2xl p-3.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white">Ceklis 4 Inti</span>
+            <span id="chkBadge" class="text-[11px] font-bold text-slate-400">0/4</span>
+          </div>
+          <div id="checkList" class="space-y-1.5"></div>
+        </div>
+
+        <!-- Primary Actions -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" id="copyPromptBtn" class="py-3 rounded-xl bg-card border border-line hover:border-gold text-xs font-bold text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
+            <i data-lucide="copy" class="w-4 h-4 text-gold"></i>
+            Salin Prompt AI
+          </button>
+          <button type="button" id="saveTradeBtn" class="py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
+            <i data-lucide="bookmark-plus" class="w-4 h-4"></i>
+            Simpan Jurnal
+          </button>
+        </div>
+      </section>
+
+      <!-- TAB 2: JURNAL -->
+      <section id="tab-journal" class="panel space-y-3.5">
+        <div class="grid grid-cols-3 gap-2">
+          <div class="bg-card border border-line rounded-xl p-2.5 text-center">
+            <p class="text-[10px] text-slate-400">Trade</p>
+            <p id="stTotal" class="text-base font-extrabold text-white tabular-nums">0</p>
+          </div>
+          <div class="bg-card border border-line rounded-xl p-2.5 text-center">
+            <p class="text-[10px] text-slate-400">Win Rate</p>
+            <p id="stWr" class="text-base font-extrabold text-emerald-400 tabular-nums">0%</p>
+          </div>
+          <div class="bg-card border border-line rounded-xl p-2.5 text-center">
+            <p class="text-[10px] text-slate-400">Net P/L</p>
+            <p id="stPnl" class="text-base font-extrabold text-gold tabular-nums">$0</p>
+          </div>
+        </div>
+        <div id="journalList" class="space-y-2.5"></div>
+      </section>
+    </main>
+
+    <!-- Bottom Nav -->
+    <nav class="fixed bottom-0 w-full max-w-md z-40 bg-card/95 backdrop-blur border-t border-line px-4 pt-2 safe-b">
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-tab="tab-main" class="nav-btn py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-amber-400/15 text-gold transition">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+          Analisis
+        </button>
+        <button type="button" data-tab="tab-journal" class="nav-btn py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 text-slate-400 transition">
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+          Jurnal
+        </button>
+      </div>
+    </nav>
+
+    <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-800 border border-gold/40 text-xs font-semibold text-white shadow-lg opacity-0 pointer-events-none transition-all duration-200"></div>
+  </div>
+
+  <script>
+    const LEVELS = { supLow: 3625, supHigh: 3640, retestLow: 3648, retestHigh: 3652, resLow: 3690, resHigh: 3700 };
+    const K_CHECKS = 'xau_v3_checks';
+    const K_JOURNAL = 'xau_v3_journal';
+    const K_CAL = 'xau_v3_cal';
+    const K_MACRO = 'xau_v3_macro';
+
+    const CHECKS = [
+      { id: 'news', label: 'Macro: Aman dari jendela berita AS (±30 menit)' },
+      { id: 'zone', label: 'Zona: Entry valid di zona HTF (bukan breakdown)' },
+      { id: 'smc', label: 'LTF: Ada Sweep + BOS + FVG rapi di M5/M15' },
+      { id: 'risk', label: 'Risk: Risiko ≤ 1% & RR minimal 1 : 2' }
+    ];
+
+    const load = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } };
+    const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+    let state = {
+      dir: 'SELL',
+      checks: load(K_CHECKS, {}),
+      journal: load(K_JOURNAL, []),
+      cal: load(K_CAL, { offset: 0, calibrated: false, updatedAt: '' }),
+      macro: load(K_MACRO, { event: '', time: '', dxy: 'NETRAL' }),
+      spotPrice: null,
+      livePrice: null,
+      priceTime: '--:--',
+      priceSource: 'gold-api',
+      score: 0,
+      decision: 'WAIT',
+      agentSummary: ''
+    };
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', 'pointer-events-none');
+      clearTimeout(window.__t);
+      window.__t = setTimeout(() => el.classList.add('opacity-0', 'pointer-events-none'), 2000);
+    }
+
+    function getWIBInfo() {
+      const now = new Date();
+      const wib = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
+      const h = wib.getHours();
+      const m = wib.getMinutes();
+      const timeStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} WIB`;
+      let session = 'Sesi Asia';
+      if (h >= 14 && h < 19) session = 'Sesi London';
+      else if (h >= 19 && h < 23) session = 'Overlap London–NY';
+      else if (h >= 23 || h < 4) session = 'Sesi New York';
+      else if (h >= 4 && h < 6) session = 'Rollover (Spread Lebar)';
+      return { h, m, mins: h * 60 + m, timeStr, session };
+    }
+
+    async function fetchLivePrice() {
+      document.getElementById('priceMeta').textContent = 'Memuat...';
+      try {
+        const res = await fetch('https://api.gold-api.com/price/XAU');
+        const data = await res.json();
+        if (data && data.price) {
+          state.spotPrice = Number(data.price);
+          state.priceSource = 'gold-api';
+        } else {
+          throw new Error('No price');
+        }
+      } catch {
+        if (!state.spotPrice) state.spotPrice = 3592.92;
+        state.priceSource = 'fallback';
+      }
+      state.priceTime = getWIBInfo().timeStr;
+      applyPriceAndEvaluate();
+    }
+
+    function applyPriceAndEvaluate() {
+      const info = getWIBInfo();
+      document.getElementById('sessionInfo').textContent = `${info.timeStr} · ${info.session}`;
+
+      state.livePrice = state.spotPrice != null
+        ? Number((state.spotPrice + (state.cal.offset || 0)).toFixed(2))
+        : null;
+
+      const sign = state.cal.offset >= 0 ? '+' : '';
+      const mtLabel = document.getElementById('mtOffsetLabel');
+      mtLabel.textContent = `${sign}$${(state.cal.offset || 0).toFixed(2)}`;
+      mtLabel.className = state.cal.calibrated ? 'text-emerald-400 tabular-nums' : 'text-amber-300 tabular-nums';
+
+      if (state.livePrice != null) {
+        document.getElementById('livePrice').textContent = `$${state.livePrice.toFixed(2)}`;
+        document.getElementById('priceMeta').textContent = state.cal.calibrated
+          ? `Terkalibrasi MT/TV · ${state.priceTime}`
+          : `${state.priceSource} · Belum kalibrasi`;
+        const eInput = document.getElementById('entry');
+        if (!eInput.value) eInput.value = state.livePrice.toFixed(2);
+      }
+
+      renderAll();
+    }
+
+    function calcRisk() {
+      const bal = parseFloat(document.getElementById('bal').value) || 0;
+      const riskPct = parseFloat(document.getElementById('risk').value) || 0;
+      const entry = parseFloat(document.getElementById('entry').value) || 0;
+      const sl = parseFloat(document.getElementById('sl').value) || 0;
+      const tp = parseFloat(document.getElementById('tp').value) || 0;
+
+      const riskUsd = bal * (riskPct / 100);
+      const slDist = Math.abs(entry - sl);
+      const tpDist = Math.abs(tp - entry);
+      const rr = slDist > 0 ? tpDist / slDist : 0;
+      let lot = slDist > 0 ? riskUsd / (slDist * 100) : 0;
+      lot = Math.max(0.01, Math.floor(lot * 100) / 100);
+      const actualRisk = lot * slDist * 100;
+      const actualTp = lot * tpDist * 100;
+
+      document.getElementById('outLot').textContent = lot.toFixed(2);
+      document.getElementById('outRisk').textContent = `Risiko: $${actualRisk.toFixed(2)} (${riskPct}%)`;
+      document.getElementById('outRr').textContent = `1 : ${rr.toFixed(2)}`;
+      document.getElementById('outTp').textContent = `Target: $${actualTp.toFixed(2)}`;
+
+      return { bal, riskPct, entry, sl, tp, slDist, tpDist, rr, lot, actualRisk, actualTp };
+    }
+
+    function badgeHtml(status) {
+      if (status === 'PASS') return `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">PASS</span>`;
+      if (status === 'FAIL') return `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold text-[10px]">FAIL</span>`;
+      return `<span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-gold font-bold text-[10px]">WARN</span>`;
+    
